@@ -178,7 +178,7 @@ class BLETests(unittest.IsolatedAsyncioTestCase):
     async def test_gatt_reads_use_discovered_device_and_uuid(self):
         for firmware, writes in (("2.6.5", 0), ("2.6.6", 1), ("2.10.0", 1)):
             with self.subTest(firmware=firmware):
-                device = SimpleNamespace(address="C4:7C:8D:00:00:01")
+                device = SimpleNamespace(address="C4:7C:8D:00:00:01", name="Flower mate")
                 client = SimpleNamespace(
                     read_gatt_char=AsyncMock(side_effect=[
                         b"Flower care", b"\x50\0" + firmware.encode(), sensor_data(),
@@ -220,7 +220,7 @@ class BLETests(unittest.IsolatedAsyncioTestCase):
                 raise BleakCharacteristicNotFoundError(uuid)
             return characteristics[uuid]
 
-        for discovered_name in ("Flower care", None):
+        for discovered_name, expected_name in (("Flower care", "Flower care"), (None, "Generic flower care")):
             with self.subTest(discovered_name=discovered_name):
                 device = SimpleNamespace(address="C4:7C:8D:00:00:01", name=discovered_name)
                 with patch.object(poller, "BleakClient") as factory, patch.object(poller.asyncio, "sleep", AsyncMock()):
@@ -229,11 +229,9 @@ class BLETests(unittest.IsolatedAsyncioTestCase):
                     client.write_gatt_char = AsyncMock()
                     result = await poller.read_sample(device)
                 expected = {
-                    "Firmware": "3.3.6", "Temperature": -12.3, "Moisture": 45,
+                    "Name": expected_name, "Firmware": "3.3.6", "Temperature": -12.3, "Moisture": 45,
                     "Light": 100000, "Conductivity": 54321, "Battery": 86,
                 }
-                if discovered_name:
-                    expected["Name"] = discovered_name
                 self.assertEqual(result, expected)
                 factory.assert_called_once()
                 client.write_gatt_char.assert_awaited_once_with(poller.MODE_UUID, b"\xa0\x1f", response=True)

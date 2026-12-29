@@ -31,7 +31,7 @@ def decode_sample(name, firmware_data, sensor_data):
         "<hxIBHxxxxxx", sensor_data
     )
     return {
-        **({"Name": name} if name else {}),
+        "Name": name or "Generic flower care",
         "Firmware": firmware,
         "Temperature": temperature / 10.0,
         "Moisture": moisture,
