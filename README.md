@@ -186,7 +186,7 @@ enable MQTT and disable UDP.
 
 | Sensor name | Description | Example |
 | --- | --- | --- |
-| Name | Sensor name | Flower care |
+| Name | BLE device name or fallback | Flower care |
 | PollTime | Seconds since 2009-01-01, with optional local-time offset | 297370058 |
 | PollTimeString | Local date/time string | 03.06.2018 18:47:38 |
 | Firmware | Firmware version | 2.7.0 |
@@ -197,10 +197,13 @@ enable MQTT and disable UDP.
 | Battery | Percent | 86 |
 
 Firmware 2.6.6 and newer is switched to live-data mode before reading. GATT
-characteristic UUIDs replace the old fixed ATT handles. Invalid or incomplete
-sensor responses are reported instead of being published as zero values.
+characteristic UUIDs replace the old fixed ATT handles. If the GATT device
+name is missing or empty, the plugin uses the discovered device name when
+available; otherwise it uses `Generic flower care`.
+Invalid or incomplete sensor responses are reported instead of being published
+as zero values.
 
-The standard live-data query provides nine measurements. Conductivity is
+The standard live-data query provides nine values. Conductivity is
 electrical conductivity, not a direct fertilizer concentration. Light is
 illuminance in lux (lx), not luminous flux in lumens. The BLE device name is
 not the plant name configured in Flower Care. MAC address and discovery RSSI
