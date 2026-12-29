@@ -7,7 +7,7 @@ import struct
 
 from bleak import BleakClient
 from bleak.backends.bluezdbus.client import BleakClientBlueZDBus
-from bleak.exc import BleakError
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 NAME_UUID = "00002a00-0000-1000-8000-00805f9b34fb"
 MODE_UUID = "00001a00-0000-1000-8000-00805f9b34fb"
@@ -30,10 +30,8 @@ def decode_sample(name, firmware_data, sensor_data):
     temperature, light, moisture, conductivity = struct.unpack(
         "<hxIBHxxxxxx", sensor_data
     )
-    if not name:
-        raise ValueError("Empty MiFlora device name")
     return {
-        "Name": name,
+        **({"Name": name} if name else {}),
         "Firmware": firmware,
         "Temperature": temperature / 10.0,
         "Moisture": moisture,
@@ -59,8 +57,12 @@ async def read_sample(device, retries=3):
 async def _read_sample(device):
     logging.debug("Connecting to %s via BlueZ GATT", device.address)
     async with BleakClient(device, backend=BleakClientBlueZDBus, timeout=15) as client:
+        try:
+            name = bytes(await client.read_gatt_char(NAME_UUID)).decode("utf-8").rstrip("\0")
+        except BleakCharacteristicNotFoundError:
+            logging.debug("Optional GATT device name characteristic missing for %s", device.address)
+            name = None
         logging.debug("Connected to %s; reading firmware and battery", device.address)
-        name = bytes(await client.read_gatt_char(NAME_UUID)).decode("utf-8").rstrip("\0")
         firmware_data = await client.read_gatt_char(FIRMWARE_UUID)
         if len(firmware_data) < 3:
             raise ValueError("Short MiFlora firmware response")
@@ -73,4 +75,4 @@ async def _read_sample(device):
             await asyncio.sleep(0.2)
         data = await client.read_gatt_char(DATA_UUID)
         logging.debug("Measurements received from %s", device.address)
-        return decode_sample(name, firmware_data, data)
+        return decode_sample(name or device.name, firmware_data, data)
