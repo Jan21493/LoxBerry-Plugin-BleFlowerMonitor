@@ -24,7 +24,7 @@ LANGUAGES = ("de", "en", "es", "cs", "nl", "pl", "sk")
 sys.path.insert(0, str(ROOT / "bin"))
 from miflora import adapters, miflora_poller as poller, miflora_scanner as scanner
 from miflora import session
-from bleak.exc import BleakError
+from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 spec = importlib.util.spec_from_file_location("plugin", ROOT / "bin/miflora.py")
 plugin = importlib.util.module_from_spec(spec)
@@ -178,7 +178,7 @@ class BLETests(unittest.IsolatedAsyncioTestCase):
     async def test_gatt_reads_use_discovered_device_and_uuid(self):
         for firmware, writes in (("2.6.5", 0), ("2.6.6", 1), ("2.10.0", 1)):
             with self.subTest(firmware=firmware):
-                device = SimpleNamespace(address="C4:7C:8D:00:00:01")
+                device = SimpleNamespace(address="C4:7C:8D:00:00:01", name="Flower mate")
                 client = SimpleNamespace(
                     read_gatt_char=AsyncMock(side_effect=[
                         b"Flower care", b"\x50\0" + firmware.encode(), sensor_data(),
@@ -192,6 +192,7 @@ class BLETests(unittest.IsolatedAsyncioTestCase):
                     with self.assertLogs(level="DEBUG") as captured:
                         result = await poller.read_sample(device)
                 self.assertIs(factory.call_args.args[0], device)
+                self.assertEqual(result["Name"], "Flower care")
                 self.assertEqual(result["Firmware"], firmware)
                 self.assertEqual(client.write_gatt_char.await_count, writes)
                 self.assertTrue(all(record.levelname == "DEBUG" for record in captured.records))
@@ -208,12 +209,53 @@ class BLETests(unittest.IsolatedAsyncioTestCase):
                         "00001a00-0000-1000-8000-00805f9b34fb", b"\xa0\x1f", response=True
                     )
 
+    async def test_gatt_reads_measurements_without_device_name_characteristic(self):
+        characteristics = {
+            poller.FIRMWARE_UUID: b"\x56\0" + b"3.3.6",
+            poller.DATA_UUID: sensor_data(),
+        }
+
+        async def read(uuid):
+            if uuid not in characteristics:
+                raise BleakCharacteristicNotFoundError(uuid)
+            return characteristics[uuid]
+
+        for discovered_name, expected_name in (("Flower care", "Flower care"), (None, "Generic flower care")):
+            with self.subTest(discovered_name=discovered_name):
+                device = SimpleNamespace(address="C4:7C:8D:00:00:01", name=discovered_name)
+                with patch.object(poller, "BleakClient") as factory, patch.object(poller.asyncio, "sleep", AsyncMock()):
+                    client = factory.return_value.__aenter__.return_value
+                    client.read_gatt_char = AsyncMock(side_effect=read)
+                    client.write_gatt_char = AsyncMock()
+                    result = await poller.read_sample(device)
+                expected = {
+                    "Name": expected_name, "Firmware": "3.3.6", "Temperature": -12.3, "Moisture": 45,
+                    "Light": 100000, "Conductivity": 54321, "Battery": 86,
+                }
+                self.assertEqual(result, expected)
+                factory.assert_called_once()
+                client.write_gatt_char.assert_awaited_once_with(poller.MODE_UUID, b"\xa0\x1f", response=True)
+
+    async def test_missing_sensor_data_characteristic_still_fails(self):
+        device = SimpleNamespace(address="C4:7C:8D:00:00:01", name=None)
+        with patch.object(poller, "BleakClient") as factory, patch.object(poller.asyncio, "sleep", AsyncMock()):
+            client = factory.return_value.__aenter__.return_value
+            client.read_gatt_char = AsyncMock(side_effect=[
+                BleakCharacteristicNotFoundError(poller.NAME_UUID),
+                b"\x56\0" + b"3.3.6",
+                BleakCharacteristicNotFoundError(poller.DATA_UUID),
+            ])
+            client.write_gatt_char = AsyncMock()
+            with self.assertRaisesRegex(BleakCharacteristicNotFoundError, poller.DATA_UUID):
+                await poller.read_sample(device, retries=1)
+
     async def test_retry_is_bounded_and_failure_not_hidden(self):
-        with patch.object(poller, "_read_sample", AsyncMock(side_effect=BleakError("offline"))) as read:
-            with patch.object(poller.asyncio, "sleep", AsyncMock()):
-                with self.assertRaisesRegex(BleakError, "offline"):
-                    await poller.read_sample(SimpleNamespace(address="AA"))
-        self.assertEqual(read.await_count, 3)
+        with patch.object(poller, "BleakClient") as factory, patch.object(poller.asyncio, "sleep", AsyncMock()):
+            connect = factory.return_value.__aenter__
+            connect.side_effect = BleakError("offline")
+            with self.assertRaisesRegex(BleakError, "offline"):
+                await poller.read_sample(SimpleNamespace(address="AA"))
+        self.assertEqual(connect.await_count, 3)
 
 
 class ConfigTests(unittest.TestCase):
