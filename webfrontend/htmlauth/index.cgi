@@ -24,6 +24,9 @@ my $template = HTML::Template->new(
     utf8 => 1,
 );
 my %L = LoxBerry::System::readlanguage($template, "language.ini");
+# Version of this script
+my $version = LoxBerry::System::pluginversion();
+
 foreach my $key (keys %L) {
     $L{$key} = decode('UTF-8', $L{$key}, FB_CROAK) unless utf8::is_utf8($L{$key});
 }
@@ -92,7 +95,7 @@ our @navbar = map {
     {Name => $L{"FLOWERMON.tab$_"}, URL => "index.cgi?tab=$_",
      active => ($_ eq $tab ? JSON::PP::true : JSON::PP::false)}
 } ('settings', 'status', 'logs');
-LoxBerry::Web::lbheader("BLE Flower Monitor", "https://github.com/Jan21493/LoxBerry-Plugin-BleFlowerMonitor", "help.html");
+LoxBerry::Web::lbheader("BLE Flower Monitor V$version", "https://github.com/Jan21493/LoxBerry-Plugin-BleFlowerMonitor", "help.html");
 binmode(STDOUT, ':encoding(UTF-8)');
 $template->param(isSettings => $tab eq 'settings', isStatus => $tab eq 'status', isLogs => $tab eq 'logs');
 my %miniservers = LoxBerry::System::get_miniservers();
